@@ -40,7 +40,8 @@ a{color:var(--pink)}.src{font-size:14px;color:var(--soft)}li small{display:block
 const $=i=>document.getElementById(i), DAY=864e5, wait=ms=>new Promise(r=>setTimeout(r,ms));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
-let q=load('vp-queue',[]), i=load('vp-index',0), found=load('vp-videos',{}), player=null, ready=false, turn=0, run=0;
+let q=load('vp-queue',[]), i=load('vp-index',0), found=load('vp-videos',{}), player=null, ready=false, api=false, started=false, want=null, turn=0, run=0;
+const touch=navigator.maxTouchPoints>0, failed={};
 try{localStorage.removeItem('vp-key')}catch{}
 // Songs with no match are tried again after a week.
 for(const k in found)if(!found[k].ids.length&&Date.now()-found[k].at>7*DAY)delete found[k];
@@ -54,7 +55,7 @@ function draw(){
   $('queue').replaceChildren(...q.map((g,n)=>{
     const l=document.createElement('li'),b=document.createElement('button'),f=hit(g),t=document.createElement('small');
     b.textContent=g[0]+' · '+g[1];b.setAttribute('aria-current',n===i);b.onclick=()=>go(n);
-    t.textContent=!f?'Looking for a video':f.ids.length?'Ready':'No video found, tap to add one';b.append(t);l.append(b);return l}));
+    t.textContent=!f?failed[id(g)]||'Looking for a video':f.ids.length?'Ready':'No video found, tap to add one';b.append(t);l.append(b);return l}));
 }
 function fromHash(){
   const m=location.hash.match(/^#q=([\w-]+)$/);if(!m)return false;
@@ -68,13 +69,14 @@ function fromHash(){
   }catch{say("That link didn't contain a readable list.");return false}
 }
 // Each service has its own queue: MusicBrainz asks for one request a second, Discogs allows 25 a minute.
-const lane=gap=>{let last=Promise.resolve();return url=>{
-  const p=last.then(async()=>{const r=await fetch(url,{headers:{Accept:'application/json'}});if(r.status===404)return null;if(!r.ok)throw Error('status '+r.status);return r.json()});
+const lane=(name,gap)=>{let last=Promise.resolve();return url=>{
+  const p=last.then(async()=>{let r;try{r=await fetch(url)}catch(e){throw Error(name+' could not be reached ('+e.message+')')}if(r.status===404)return null;if(!r.ok)throw Error(name+' answered with error '+r.status);return r.json()});
   last=p.catch(()=>{}).then(()=>wait(gap));return p}};
-const brainz=lane(1100), discogs=lane(2500), pending={};
+const brainz=lane('MusicBrainz',1100), discogs=lane('Discogs',2500), pending={};
 function lookup(g){
   const k=id(g);if(found[k])return Promise.resolve(found[k]);
-  return pending[k]??=search(g).then(ids=>{found[k]??={ids,n:0,at:Date.now()};store('vp-videos',found);draw();return found[k]}).finally(()=>delete pending[k]);
+  delete failed[k];
+  return pending[k]??=search(g).then(ids=>{found[k]??={ids,n:0,at:Date.now()};store('vp-videos',found);draw();return found[k]}).catch(e=>{failed[k]=e.message;draw();throw e}).finally(()=>delete pending[k]);
 }
 async function search(g){
   const esc=t=>t.replace(/["\\]/g,' '), title=plain(g[0]), want=norm(title), groups=new Map();
@@ -97,36 +99,45 @@ async function search(g){
 }
 const vid=u=>String(u).match(/(?:[?&]v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/)?.[1];
 
+// The player is created with its first video, and touch devices need the first tap on the video itself.
+function show(v){
+  want=v;
+  if(!api){say('Loading the YouTube player…');return}
+  if(!player){
+    player=new YT.Player('yt',{videoId:v,playerVars:{playsinline:1,rel:0,autoplay:touch?0:1,origin:location.origin},events:{
+      onReady:()=>{ready=true;if(want!==v)show(want)},
+      onStateChange:e=>{if(e.data===YT.PlayerState.PLAYING){started=true;say('')}if(e.data===YT.PlayerState.ENDED)go(i+1,true)},
+      onAutoplayBlocked:()=>say('Tap the video to start. The next songs then follow by themselves.'),
+      onError:e=>{say('YouTube refused this video (code '+e.data+'). Trying another…');other(true)}}});
+  }else if(ready)started||!touch?player.loadVideoById(v):player.cueVideoById(v);
+  say(started||!touch?'':'Tap the video to start. The next songs then follow by themselves.');
+}
 async function go(n,auto){
   if(!q[n]){if(auto)say('End of the playlist.');return}
   const mine=++turn;i=n;store('vp-index',i);draw();
-  if(!ready){say('Loading the YouTube player…');return}
   if(!hit(q[n]))say('Looking for the video…');
   try{
     const f=await lookup(q[n]);if(mine!==turn)return;
-    if(f.ids.length){player.loadVideoById(f.ids[f.n]);say('');return}
+    if(f.ids.length){show(f.ids[f.n]);return}
     if(auto)return go(n+1,true);
-    player.stopVideo?.();$('fix').open=true;say('No video found for this one. Add one below, or go to the next song.');
-  }catch{if(mine===turn){if(auto&&q[n+1])return go(n+1,true);say("The music database didn't answer. Tap the song to try again, or add a link below.");$('fix').open=true}}
+    if(ready)player.stopVideo();$('fix').open=true;say('No video found for this one. Add one below, or go to the next song.');
+  }catch(e){if(mine===turn){if(auto&&q[n+1])return go(n+1,true);say(e.message+'. Tap the song to try again, or add a link below.');$('fix').open=true}}
 }
 // Finds the rest of the playlist's videos while the first song plays.
 async function prefetch(){const mine=++run;for(const g of [...q.slice(i),...q.slice(0,i)]){if(mine!==run)return;try{await lookup(g)}catch{}}}
 function other(auto){
   const f=hit(q[i]);if(!f?.ids.length)return;
-  if(f.n+1<f.ids.length){f.n++;store('vp-videos',found);player.loadVideoById(f.ids[f.n])}
+  if(f.n+1<f.ids.length){f.n++;store('vp-videos',found);show(f.ids[f.n])}
   else if(auto){f.n=0;q[i+1]?go(i+1,true):say("YouTube won't play this one here.")}
   else{$('fix').open=true;say('No other version found. You can add one below.')}
 }
-window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{playerVars:{playsinline:1,rel:0,autoplay:1},events:{
-  onReady:()=>{ready=true;if(q[i]){go(i);prefetch()}},
-  onStateChange:e=>{if(e.data===YT.PlayerState.ENDED)go(i+1,true)},
-  onError:()=>other(true)}})};
+window.onYouTubeIframeAPIReady=()=>{api=true;if(want)show(want)};
 $('prev').onclick=()=>go(i-1);$('next').onclick=()=>go(i+1,true);$('wrong').onclick=()=>other(false);
 $('toggle').onclick=()=>{if(ready)player.getPlayerState()===1?player.pauseVideo():player.playVideo()};
 $('use').onclick=()=>{const v=vid($('link').value.trim());if(!v){say("That doesn't look like a YouTube video link.");return}
   const k=id(q[i]);found[k]={ids:[v,...(found[k]?.ids||[]).filter(x=>x!==v)],n:0,at:Date.now()};store('vp-videos',found);$('link').value='';$('fix').open=false;go(i)};
 window.onhashchange=()=>{if(fromHash()){go(i);prefetch()}};
-fromHash();draw();
+fromHash();draw();if(q[i]){go(i,true);prefetch()}
 const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>say("The YouTube player didn't load. Check the connection or an ad blocker.");document.head.append(s);
 }
 </script></body></html>
