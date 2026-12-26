@@ -26,7 +26,8 @@ button:disabled{color:#555;cursor:default}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .main{background:#0f0}
 input{display:block;width:100%;min-height:44px;font:16px "Courier New",monospace;color:#000;background:#fff;border:4px inset #ccc;border-radius:0;padding:0 8px;margin:4px 0 8px}
-ol{list-style:none;padding:0;margin:20px 0;counter-reset:n;background:#fff}
+h2{font:italic 400 clamp(34px,8vw,60px)/.95 "Times New Roman",serif;letter-spacing:-.05em;color:#fff;margin:26px 0 0;overflow-wrap:anywhere}
+ol{list-style:none;padding:0;margin:14px 0 20px;counter-reset:n;background:#fff}
 li{counter-increment:n;border:3px solid #000;margin-top:-3px}
 li button{width:100%;display:block;text-align:left;background:none;border:0;font:22px/1.15 "Times New Roman",serif;color:#00e;text-decoration:underline;padding:10px;overflow-wrap:anywhere}
 li button::before{content:counter(n) ". ";color:#000;display:inline-block;padding-right:6px}
@@ -40,6 +41,7 @@ a,summary{color:#fff;text-decoration:underline}summary{cursor:pointer;min-height
 <h1 id="title">Nothing queued yet</h1><p id="by"></p>
 <p id="msg" role="status">Open a playlist link, or add a YouTube video below.</p>
 <div class="row"><button id="prev">Previous</button><button id="toggle" class="main">Play / pause</button><button id="next">Next</button><button id="share">Copy playlist link</button></div>
+<h2 id="name" hidden></h2>
 <ol id="queue"></ol>
 <details id="fix"><summary>Add a YouTube video</summary>
 <label for="link">YouTube link</label><input id="link" type="url" inputmode="url" autocomplete="off">
@@ -52,12 +54,12 @@ a,summary{color:#fff;text-decoration:underline}summary{cursor:pointer;min-height
 const $=i=>document.getElementById(i), touch=navigator.maxTouchPoints>0;
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
-let q=load('vp-queue',[]), i=load('vp-index',0), mine=load('vp-mine',{}), player=null, ready=false, api=false, started=false, want=null;
+let q=load('vp-queue',[]), name=load('vp-name',''), i=load('vp-index',0), mine=load('vp-mine',{}), player=null, ready=false, api=false, started=false, want=null;
 try{localStorage.removeItem('vp-key');localStorage.removeItem('vp-videos');localStorage.removeItem('vp-found')}catch{}
 const say=t=>$('msg').textContent=t, TAP='Tap the video to start. The next songs then follow by themselves.';
 const key=g=>(g[1]+' '+g[0]).toLowerCase(), okId=v=>/^[\w-]{11}$/.test(v||'')?v:'';
 const vid=u=>String(u).match(/(?:[?&]v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})(?![\w-])/)?.[1];
-const save=()=>{store('vp-queue',q);store('vp-index',i)};
+const save=()=>{store('vp-queue',q);store('vp-index',i);store('vp-name',name)};
 const clean=list=>list.filter(g=>Array.isArray(g)&&g[0]).slice(0,200).map(g=>{const x=[String(g[0]),String(g[1]||'')];x.push(okId(mine[key(x)])||okId(g[2]),...g.slice(3,6).filter(okId));return x});
 q=clean(Array.isArray(q)?q:[]);
 function fromHash(){
@@ -65,12 +67,13 @@ function fromHash(){
   try{
     const bytes=Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
     const v=JSON.parse(new TextDecoder().decode(bytes)), list=clean(v.s);if(!list.length)return false;
-    q=list;i=Math.min(Math.max(0,v.i|0),q.length-1);save();return true;
+    q=list;name=typeof v.n==='string'?v.n.slice(0,60):'';i=Math.min(Math.max(0,v.i|0),q.length-1);save();return true;
   }catch{say("That link didn't contain a readable playlist.");return false}
 }
-function link(){let b='';for(const c of new TextEncoder().encode(JSON.stringify({i:0,s:q})))b+=String.fromCharCode(c);return location.origin+location.pathname+'#q='+btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function link(){let b='';for(const c of new TextEncoder().encode(JSON.stringify({i:0,n:name,s:q})))b+=String.fromCharCode(c);return location.origin+location.pathname+'#q='+btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function draw(){
   const g=q[i];$('title').textContent=g?g[0]:'Nothing queued yet';$('by').textContent=g?g[1]:'';
+  $('name').textContent=name;$('name').hidden=!name||!q.length;document.title=(name&&q.length?name+' - ':'')+'Vibe player';
   $('use').hidden=$('search').hidden=!g;$('share').hidden=!q.length;
   if(g)$('search').href='https://www.youtube.com/results?search_query='+encodeURIComponent(g[1]+' '+g[0]);
   $('queue').replaceChildren(...q.map((g,n)=>{
