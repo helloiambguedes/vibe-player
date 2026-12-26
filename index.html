@@ -48,7 +48,7 @@ a,summary{color:#fff;text-decoration:underline}summary{cursor:pointer;min-height
 </main>
 <script>
 {
-// A song is [title, artist, YouTube video id]. This page makes no lookups and needs no keys: links carry the ids.
+// A song is [title, artist, YouTube video id, ...backup ids]. This page makes no lookups and needs no keys: links carry the ids.
 const $=i=>document.getElementById(i), touch=navigator.maxTouchPoints>0;
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
@@ -58,7 +58,7 @@ const say=t=>$('msg').textContent=t, TAP='Tap the video to start. The next songs
 const key=g=>(g[1]+' '+g[0]).toLowerCase(), okId=v=>/^[\w-]{11}$/.test(v||'')?v:'';
 const vid=u=>String(u).match(/(?:[?&]v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})(?![\w-])/)?.[1];
 const save=()=>{store('vp-queue',q);store('vp-index',i)};
-const clean=list=>list.filter(g=>Array.isArray(g)&&g[0]).slice(0,200).map(g=>{const x=[String(g[0]),String(g[1]||'')];x.push(okId(g[2])||okId(mine[key(x)]));return x});
+const clean=list=>list.filter(g=>Array.isArray(g)&&g[0]).slice(0,200).map(g=>{const x=[String(g[0]),String(g[1]||'')];x.push(okId(mine[key(x)])||okId(g[2]),...g.slice(3,6).filter(okId));return x});
 q=clean(Array.isArray(q)?q:[]);
 function fromHash(){
   const m=location.hash.match(/^#q=([\w-]+)$/);if(!m)return false;
@@ -87,7 +87,7 @@ function show(v){
       onReady:()=>{ready=true;if(want!==v)show(want)},
       onStateChange:e=>{if(e.data===YT.PlayerState.PLAYING){started=true;say('');named()}if(e.data===YT.PlayerState.ENDED)next()},
       onAutoplayBlocked:()=>say(TAP),
-      onError:()=>{const t=q[i]?.[0];if(next())say('YouTube doesn\'t allow "'+t+'" here, so it was skipped.');else say("YouTube doesn't allow this video to play here.")}}});
+      onError:()=>{const g=q[i],t=g?.[0];if(g?.[3]){g.splice(2,1);save();show(g[2]);return}if(next())say('YouTube doesn\'t allow "'+t+'" here, so it was skipped.');else say("YouTube doesn't allow this video to play here.")}}});
   }else if(ready)started||!touch?player.loadVideoById(v):player.cueVideoById(v);
   say(started||!touch?'':TAP);
 }
