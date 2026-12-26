@@ -2,7 +2,6 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="robots" content="noindex">
 <title>Vibe player</title>
 <style>
 :root{color-scheme:dark;--deep:#0a2529;--pink:#f6a9c4;--hot:#ff5a36;--ink:#fff4ef;--soft:#b9d0cf}
@@ -23,121 +22,81 @@ li button{width:100%;text-align:left;background:none;border-radius:12px;padding:
 li button[aria-current=true]{background:var(--pink);color:var(--deep)}
 details{margin-top:24px;color:var(--soft)}summary{cursor:pointer;min-height:44px}
 a{color:var(--pink)}.src{font-size:14px;color:var(--soft)}li small{display:block;font-size:14px;opacity:.75}
+[hidden]{display:none!important}
 </style></head><body><main>
 <div id="screen"><div id="yt"></div></div>
 <h1 id="title">Nothing queued yet</h1><p id="by"></p>
-<p id="msg" role="status">Open songs here from Vibe finder.</p>
-<div class="row"><button id="prev">Previous</button><button id="toggle" class="main">Play / pause</button><button id="next">Next</button><button id="wrong">Wrong version</button></div>
+<p id="msg" role="status">Open a playlist link, or add a YouTube video below.</p>
+<div class="row"><button id="prev">Previous</button><button id="toggle" class="main">Play / pause</button><button id="next">Next</button><button id="share">Copy playlist link</button></div>
 <ol id="queue"></ol>
-<details id="fix"><summary>Use another YouTube video</summary>
-<p><a id="search" target="_blank" rel="noopener">Search for this song on YouTube</a>, copy the link with Share, and paste it here. It's remembered for next time.</p>
+<details id="fix"><summary>Add a YouTube video</summary>
 <label for="link">YouTube link</label><input id="link" type="url" inputmode="url" autocomplete="off">
-<button id="use" class="main">Use this video</button></details>
-<p class="src">Videos are matched with data from <a href="https://musicbrainz.org" target="_blank" rel="noopener">MusicBrainz</a> and <a href="https://www.discogs.com" target="_blank" rel="noopener">Discogs</a>.</p>
+<div class="row"><button id="add" class="main">Add to playlist</button><button id="use">Use for this song</button></div>
+<p><a id="search" target="_blank" rel="noopener">Search for this song on YouTube</a></p></details>
 </main>
 <script>
 {
-const $=i=>document.getElementById(i), DAY=864e5, wait=ms=>new Promise(r=>setTimeout(r,ms));
+// A song is [title, artist, YouTube video id]. This page makes no lookups and needs no keys: links carry the ids.
+const $=i=>document.getElementById(i), touch=navigator.maxTouchPoints>0;
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
-let q=load('vp-queue',[]), i=load('vp-index',0), found=load('vp-videos',{}), player=null, ready=false, api=false, started=false, want=null, turn=0, run=0;
-const touch=navigator.maxTouchPoints>0, failed={};
-try{localStorage.removeItem('vp-key')}catch{}
-// Songs with no match are tried again after a week.
-for(const k in found)if(!found[k].ids.length&&Date.now()-found[k].at>7*DAY)delete found[k];
-const say=t=>$('msg').textContent=t, id=g=>(g[1]+' '+g[0]).toLowerCase(), hit=g=>g&&found[id(g)];
-const norm=t=>'-'+String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'')+'-';
-const plain=t=>t.replace(/\s*[([].*?[)\]]/g,'').replace(/\s+(feat|ft)\.? .*$/i,'').trim()||t;
-
-function draw(){
-  const g=q[i];$('title').textContent=g?g[0]:'Nothing queued yet';$('by').textContent=g?g[1]:'';
-  $('fix').hidden=!g;if(g)$('search').href='https://www.youtube.com/results?search_query='+encodeURIComponent(g[1]+' '+g[0]);
-  $('queue').replaceChildren(...q.map((g,n)=>{
-    const l=document.createElement('li'),b=document.createElement('button'),f=hit(g),t=document.createElement('small');
-    b.textContent=g[0]+' · '+g[1];b.setAttribute('aria-current',n===i);b.onclick=()=>go(n);
-    t.textContent=!f?failed[id(g)]||'Looking for a video':f.ids.length?'Ready':'No video found, tap to add one';b.append(t);l.append(b);return l}));
-}
+let q=load('vp-queue',[]), i=load('vp-index',0), mine=load('vp-mine',{}), player=null, ready=false, api=false, started=false, want=null;
+try{localStorage.removeItem('vp-key');localStorage.removeItem('vp-videos');localStorage.removeItem('vp-found')}catch{}
+const say=t=>$('msg').textContent=t, TAP='Tap the video to start. The next songs then follow by themselves.';
+const key=g=>(g[1]+' '+g[0]).toLowerCase(), okId=v=>/^[\w-]{11}$/.test(v||'')?v:'';
+const vid=u=>String(u).match(/(?:[?&]v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})(?![\w-])/)?.[1];
+const save=()=>{store('vp-queue',q);store('vp-index',i)};
+const clean=list=>list.filter(g=>Array.isArray(g)&&g[0]).slice(0,200).map(g=>{const x=[String(g[0]),String(g[1]||'')];x.push(okId(g[2])||okId(mine[key(x)]));return x});
+q=clean(Array.isArray(q)?q:[]);
 function fromHash(){
   const m=location.hash.match(/^#q=([\w-]+)$/);if(!m)return false;
   try{
     const bytes=Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-    const v=JSON.parse(new TextDecoder().decode(bytes));
-    const list=v.s.filter(g=>Array.isArray(g)&&g[0]&&g[1]).slice(0,100).map(g=>[String(g[0]),String(g[1])]);
-    if(!list.length)return false;
-    q=list;i=Math.min(Math.max(0,v.i|0),q.length-1);store('vp-queue',q);store('vp-index',i);
-    history.replaceState(null,'',location.pathname+location.search);return true;
-  }catch{say("That link didn't contain a readable list.");return false}
+    const v=JSON.parse(new TextDecoder().decode(bytes)), list=clean(v.s);if(!list.length)return false;
+    q=list;i=Math.min(Math.max(0,v.i|0),q.length-1);save();return true;
+  }catch{say("That link didn't contain a readable playlist.");return false}
 }
-// Each service has its own queue: MusicBrainz asks for one request a second, Discogs allows 25 a minute.
-const lane=(name,gap)=>{let last=Promise.resolve();return url=>{
-  const p=last.then(async()=>{let r;try{r=await fetch(url)}catch(e){throw Error(name+' could not be reached ('+e.message+')')}if(r.status===404)return null;if(!r.ok)throw Error(name+' answered with error '+r.status);return r.json()});
-  last=p.catch(()=>{}).then(()=>wait(gap));return p}};
-const brainz=lane('MusicBrainz',1100), discogs=lane('Discogs',2500), pending={};
-function lookup(g){
-  const k=id(g);if(found[k])return Promise.resolve(found[k]);
-  delete failed[k];
-  return pending[k]??=search(g).then(ids=>{found[k]??={ids,n:0,at:Date.now()};store('vp-videos',found);draw();return found[k]}).catch(e=>{failed[k]=e.message;draw();throw e}).finally(()=>delete pending[k]);
+function link(){let b='';for(const c of new TextEncoder().encode(JSON.stringify({i:0,s:q})))b+=String.fromCharCode(c);return location.origin+location.pathname+'#q='+btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function draw(){
+  const g=q[i];$('title').textContent=g?g[0]:'Nothing queued yet';$('by').textContent=g?g[1]:'';
+  $('use').hidden=$('search').hidden=!g;$('share').hidden=!q.length;
+  if(g)$('search').href='https://www.youtube.com/results?search_query='+encodeURIComponent(g[1]+' '+g[0]);
+  $('queue').replaceChildren(...q.map((g,n)=>{
+    const l=document.createElement('li'),b=document.createElement('button');
+    b.textContent=g[0]+(g[1]?' · '+g[1]:'');b.setAttribute('aria-current',n===i);b.onclick=()=>go(n);
+    if(!g[2]){const t=document.createElement('small');t.textContent='Needs a video';b.append(t)}l.append(b);return l}));
 }
-async function search(g){
-  const esc=t=>t.replace(/["\\]/g,' '), title=plain(g[0]), want=norm(title), groups=new Map();
-  const res=await brainz('https://musicbrainz.org/ws/2/recording?'+new URLSearchParams({query:'recording:"'+esc(title)+'" AND artist:"'+esc(g[1])+'"',limit:'25',fmt:'json'}));
-  for(const r of res?.recordings||[]){
-    if(!norm(r.title).includes(want))continue;
-    for(const rel of r.releases||[]){const x=rel['release-group'];if(!x?.id)continue;
-      const o=groups.get(x.id)||{id:x.id,rank:(x['secondary-types']?.length?10:0)+({Album:0,EP:1,Single:2}[x['primary-type']]??5),n:0};o.n++;groups.set(x.id,o)}
-  }
-  for(const x of [...groups.values()].sort((a,b)=>a.rank-b.rank||b.n-a.n).slice(0,3)){
-    const rg=await brainz('https://musicbrainz.org/ws/2/release-group/'+x.id+'?inc=url-rels&fmt=json');
-    const m=(rg?.relations||[]).map(r=>r.url?.resource?.match(/discogs\.com\/(?:\w+\/)?master\/(\d+)/)?.[1]).find(Boolean);
-    if(!m)continue;
-    const d=await discogs('https://api.discogs.com/masters/'+m);
-    const odd=t=>/\b(live|cover|remix|karaoke|reaction|tutorial|ao vivo)\b/i.test(t)&&!/\b(live|cover|remix|ao vivo)\b/i.test(g[0])?1:0;
-    const ids=(d?.videos||[]).filter(v=>norm(v.title).includes(want)).sort((a,b)=>odd(a.title)-odd(b.title)).map(v=>vid(v.uri)).filter(Boolean);
-    if(ids.length)return [...new Set(ids)];
-  }
-  return [];
-}
-const vid=u=>String(u).match(/(?:[?&]v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/)?.[1];
-
-// The player is created with its first video, and touch devices need the first tap on the video itself.
+// The player is created with its first video; touch devices need the first tap on the video itself.
 function show(v){
   want=v;
   if(!api){say('Loading the YouTube player…');return}
   if(!player){
     player=new YT.Player('yt',{videoId:v,playerVars:{playsinline:1,rel:0,autoplay:touch?0:1,origin:location.origin},events:{
       onReady:()=>{ready=true;if(want!==v)show(want)},
-      onStateChange:e=>{if(e.data===YT.PlayerState.PLAYING){started=true;say('')}if(e.data===YT.PlayerState.ENDED)go(i+1,true)},
-      onAutoplayBlocked:()=>say('Tap the video to start. The next songs then follow by themselves.'),
-      onError:e=>{say('YouTube refused this video (code '+e.data+'). Trying another…');other(true)}}});
+      onStateChange:e=>{if(e.data===YT.PlayerState.PLAYING){started=true;say('');named()}if(e.data===YT.PlayerState.ENDED)next()},
+      onAutoplayBlocked:()=>say(TAP),
+      onError:()=>{const t=q[i]?.[0];if(next())say('YouTube doesn\'t allow "'+t+'" here, so it was skipped.');else say("YouTube doesn't allow this video to play here.")}}});
   }else if(ready)started||!touch?player.loadVideoById(v):player.cueVideoById(v);
-  say(started||!touch?'':'Tap the video to start. The next songs then follow by themselves.');
+  say(started||!touch?'':TAP);
 }
-async function go(n,auto){
-  if(!q[n]){if(auto)say('End of the playlist.');return}
-  const mine=++turn;i=n;store('vp-index',i);draw();
-  if(!hit(q[n]))say('Looking for the video…');
-  try{
-    const f=await lookup(q[n]);if(mine!==turn)return;
-    if(f.ids.length){show(f.ids[f.n]);return}
-    if(auto)return go(n+1,true);
-    if(ready)player.stopVideo();$('fix').open=true;say('No video found for this one. Add one below, or go to the next song.');
-  }catch(e){if(mine===turn){if(auto&&q[n+1])return go(n+1,true);say(e.message+'. Tap the song to try again, or add a link below.');$('fix').open=true}}
+// Videos added by link get their real title once they play.
+function named(){const g=q[i], t=player.getVideoData?.()?.title;if(g&&t&&g[0]==='YouTube video'){g[0]=t;save();draw()}}
+function go(n){
+  if(!q[n])return;i=n;save();draw();
+  if(q[n][2])return show(q[n][2]);
+  if(ready)player.stopVideo();$('fix').open=true;say('This song needs a video. Paste a YouTube link below.');
 }
-// Finds the rest of the playlist's videos while the first song plays.
-async function prefetch(){const mine=++run;for(const g of [...q.slice(i),...q.slice(0,i)]){if(mine!==run)return;try{await lookup(g)}catch{}}}
-function other(auto){
-  const f=hit(q[i]);if(!f?.ids.length)return;
-  if(f.n+1<f.ids.length){f.n++;store('vp-videos',found);show(f.ids[f.n])}
-  else if(auto){f.n=0;q[i+1]?go(i+1,true):say("YouTube won't play this one here.")}
-  else{$('fix').open=true;say('No other version found. You can add one below.')}
-}
-window.onYouTubeIframeAPIReady=()=>{api=true;if(want)show(want)};
-$('prev').onclick=()=>go(i-1);$('next').onclick=()=>go(i+1,true);$('wrong').onclick=()=>other(false);
+function next(){const n=q.findIndex((g,k)=>k>i&&g[2]);if(n<0){say('End of the playlist.');return false}go(n);return true}
+$('prev').onclick=()=>go(i-1);$('next').onclick=()=>next();
 $('toggle').onclick=()=>{if(ready)player.getPlayerState()===1?player.pauseVideo():player.playVideo()};
-$('use').onclick=()=>{const v=vid($('link').value.trim());if(!v){say("That doesn't look like a YouTube video link.");return}
-  const k=id(q[i]);found[k]={ids:[v,...(found[k]?.ids||[]).filter(x=>x!==v)],n:0,at:Date.now()};store('vp-videos',found);$('link').value='';$('fix').open=false;go(i)};
-window.onhashchange=()=>{if(fromHash()){go(i);prefetch()}};
-fromHash();draw();if(q[i]){go(i,true);prefetch()}
+const pasted=()=>{const v=vid($('link').value.trim());if(!v)say("That doesn't look like a YouTube video link.");else $('link').value='';return v};
+$('add').onclick=()=>{const v=pasted();if(!v)return;q.push(['YouTube video','',v]);save();draw();if(q.length===1)go(0);else say('Added to the playlist.')};
+$('use').onclick=()=>{const v=pasted();if(!v)return;q[i][2]=v;mine[key(q[i])]=v;store('vp-mine',mine);go(i)};
+$('share').onclick=async()=>{try{await navigator.clipboard.writeText(link());say('Playlist link copied.')}catch{say("Copying isn't allowed here. Copy the address of this page instead.");history.replaceState(null,'',link())}};
+const start=()=>{if(!q.length)return;if(q[i]?.[2])go(i);else{const n=q.findIndex(g=>g[2]);go(n<0?0:n)}};
+window.onYouTubeIframeAPIReady=()=>{api=true;if(want)show(want)};
+window.onhashchange=()=>{if(fromHash())start()};
+i=Math.min(Math.max(0,i|0),Math.max(0,q.length-1));fromHash();draw();start();
 const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>say("The YouTube player didn't load. Check the connection or an ad blocker.");document.head.append(s);
 }
 </script></body></html>
