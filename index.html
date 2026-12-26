@@ -4,40 +4,45 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Vibe player</title>
 <style>
-/* The finder's evil twin: same defaults, on solid blue. */
-:root{color-scheme:light}
+/* The finder's evening: wallpaper, a wooden telly, a crocheted track list. Device fonts only. */
+:root{color-scheme:light;--ink:#42180f;--paper:#fffdf4;--red:#c5331d;--pink:#ffa3b5;--blue:#9fd0ee;--butter:#ffdf80}
+body{margin:0;color:#fff3d6;font:17px/1.45 "Chalkboard SE","Comic Sans MS","Comic Neue","Noteworthy",cursive;overflow-x:clip;background:radial-gradient(circle at 50% 230px,#ffb84d38,#0000 520px) no-repeat,radial-gradient(#8c3a50 6px,#0000 7px) 0 0/48px 60px,radial-gradient(#94503f 3px,#0000 4px) 24px 30px/48px 60px,repeating-linear-gradient(90deg,#6d2036 0 24px,#7d2a41 24px 48px)}
+main{max-width:940px;margin:auto;padding:0 16px 60px}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:#00f;color:#ff0;font:18px/1.35 "Times New Roman",Times,serif;overflow-x:clip}
-main{max-width:1000px;margin:auto;padding:0 12px 50px}
-.logo{margin:0;font-size:clamp(70px,20vw,190px);line-height:.72;letter-spacing:-.08em;padding:.16em 0 .1em;white-space:nowrap}
-.logo i{color:#fff}.logo b{font:bold .2em/1 "Courier New",monospace;letter-spacing:0;background:#f00;color:#fff;padding:.1em .3em;display:inline-block;transform:rotate(-7deg)}
-#screen{position:relative;aspect-ratio:16/9;min-height:200px;width:100%;background:#000;border:10px ridge #c6c6c6;box-sizing:content-box;margin-left:-10px}
-#screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
-h1{font-size:clamp(38px,9vw,76px);font-weight:400;line-height:.9;letter-spacing:-.05em;margin:16px 0 4px;overflow-wrap:anywhere}
-#by{font:bold 18px "Courier New",monospace;color:#fff;margin:0}
-#msg{font:bold 16px/1.35 "Courier New",monospace;min-height:22px;margin:8px 0}
-#msg:not(:empty){background:#ff0;color:#000;padding:6px 8px}
-.row{display:flex;flex-wrap:wrap;gap:6px}
-:focus-visible{outline:4px dashed #f0f;outline-offset:2px}
-button,.play{font:bold 16px Arial,Helvetica,sans-serif;color:#000;background:#c6c6c6;border:4px outset #eee;border-radius:0;min-height:44px;padding:4px 12px;cursor:pointer}
-button:active,button[aria-pressed=true],.play:active{border-style:inset}
-button:disabled{color:#555;cursor:default}
 [hidden]{display:none!important}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+button,.play{font:700 16px/1.2 "Chalkboard SE","Comic Sans MS","Comic Neue","Noteworthy",cursive;color:var(--ink);background:var(--felt);border:2px dashed var(--ink);border-radius:18px 14px 20px 12px/14px 20px 12px 18px;box-shadow:0 0 0 5px var(--felt),3px 8px 0 4px #0003;min-height:44px;margin:5px;padding:4px 14px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;--felt:#ffd9c2}
+button:nth-child(3n+1){transform:rotate(-1.2deg)}button:nth-child(3n+2){transform:rotate(1deg)}
+button:active,.play:active{translate:2px 4px}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:4px solid #1d5fae;outline-offset:6px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-.main{background:#0f0}
-input{display:block;width:100%;min-height:44px;font:16px "Courier New",monospace;color:#000;background:#fff;border:4px inset #ccc;border-radius:0;padding:0 8px;margin:4px 0 8px}
-h2{font:italic 400 clamp(34px,8vw,60px)/.95 "Times New Roman",serif;letter-spacing:-.05em;color:#fff;margin:26px 0 0;overflow-wrap:anywhere}
-ol{list-style:none;padding:0;margin:14px 0 20px;counter-reset:n;background:#fff}
-li{counter-increment:n;border:3px solid #000;margin-top:-3px}
-li button{width:100%;display:block;text-align:left;background:none;border:0;font:22px/1.15 "Times New Roman",serif;color:#00e;text-decoration:underline;padding:10px;overflow-wrap:anywhere}
-li button::before{content:counter(n) ". ";color:#000;display:inline-block;padding-right:6px}
-li button[aria-current=true]{background:#f0f;color:#000;text-decoration:none;font-size:30px}
-li small{display:block;font:bold 14px "Courier New",monospace;color:#c00}
-li button[aria-current=true] small{color:#000}
-a,summary{color:#fff;text-decoration:underline}summary{cursor:pointer;min-height:44px}
+.logo{margin:0;padding:18px 0 14px;font:400 clamp(50px,14vw,110px)/.9 "Marker Felt","Chalkboard SE","Comic Sans MS","Comic Neue",fantasy;color:var(--butter);transform:rotate(-2deg);text-shadow:4px 4px 0 #42180f}
+.logo i{font-style:normal;color:var(--pink)}
+.logo b{text-shadow:none;font:700 .22em/1.2 "Chalkboard SE","Comic Sans MS","Comic Neue","Noteworthy",cursive;display:inline-block;background:var(--blue);color:var(--ink);padding:.2em .6em;border:2px dashed var(--ink);transform:rotate(9deg) translateY(-1em)}
+.tv{position:relative;padding:16px 16px 52px;border-radius:26px 30px 22px 28px;margin-bottom:44px;background:repeating-linear-gradient(2deg,#8f4a22 0 5px,#9d5529 5px 9px,#874319 9px 16px);box-shadow:inset 0 0 0 4px #5b2a10,0 14px 0 #42180f88}
+.tv::before{content:"";position:absolute;inset:auto 12% -30px;height:30px;background:linear-gradient(80deg,#5b2a10 16px,#0000 17px) left/40px 100% no-repeat,linear-gradient(-80deg,#5b2a10 16px,#0000 17px) right/40px 100% no-repeat}
+.tv::after{content:"";position:absolute;right:26px;bottom:11px;width:86px;height:30px;background:radial-gradient(circle at 15px 15px,#5b2a10 3px,#ffdf80 4px 13px,#0000 14px),radial-gradient(circle at 60px 15px,#5b2a10 3px,#ffa3b5 4px 13px,#0000 14px)}
+#screen{position:relative;aspect-ratio:16/9;min-height:200px;width:100%;background:#1d0d09;outline:5px solid #42180f}
+#screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+h1{font:400 clamp(34px,8vw,62px)/1 "Marker Felt","Chalkboard SE","Comic Sans MS","Comic Neue",fantasy;color:var(--butter);margin:0;overflow-wrap:anywhere}
+#by{font-weight:700;margin:4px 0 0}
+#msg{min-height:26px;margin:10px 0;font-weight:700}
+#msg:not(:empty){display:inline-block;background:var(--paper);color:var(--ink);padding:6px 14px;border-radius:12px 12px 12px 0}
+.main{--felt:var(--red);color:#fff;border-color:#fff}
+input{display:block;width:100%;min-height:46px;font:16px "Chalkboard SE","Comic Sans MS","Comic Neue","Noteworthy",cursive;color:var(--ink);background:var(--paper);border:2px dashed var(--ink);border-radius:10px;padding:0 12px;margin:4px 0 12px}
+h2{font:400 clamp(30px,7vw,50px)/1 "Marker Felt","Chalkboard SE","Comic Sans MS","Comic Neue",fantasy;color:var(--pink);margin:34px 0 0;transform:rotate(-1.5deg);transform-origin:left;overflow-wrap:anywhere}
+ol{list-style:none;margin:20px 0;padding:12px 14px;counter-reset:n;color:var(--ink);background:var(--paper);border-radius:6px 12px 4px 14px;box-shadow:0 0 0 7px var(--pink),0 0 0 9px #fff,5px 14px 0 6px #42180f66;transform:rotate(.5deg)}
+ol:empty{display:none}
+li{counter-increment:n;border-bottom:2px dashed #d9a08e}li:last-child{border:0}
+li button,li button:nth-child(n){width:100%;margin:0;display:block;text-align:left;background:none;border:0;box-shadow:none;transform:none;font:400 19px/1.25 "Chalkboard SE","Comic Sans MS","Comic Neue","Noteworthy",cursive;padding:11px 8px;overflow-wrap:anywhere}
+li button::before{content:counter(n) ". ";font-weight:700;color:var(--red)}
+li button[aria-current=true]{background:var(--butter);font-weight:700;font-size:23px;border-radius:14px 8px 16px 10px;transform:rotate(-.8deg)}
+li small{display:block;font-size:14px;font-weight:700;color:#a32a17}
+a,summary{color:var(--butter)}summary{cursor:pointer;min-height:44px;font-weight:700}
 </style></head><body><main>
-<p class="logo">Vibe <i>player</i> <b>loud</b></p>
-<div id="screen"><div id="yt"></div></div>
+<p class="logo">Vibe <i>player</i> <b>shoes off</b></p>
+<div class="tv"><div id="screen"><div id="yt"></div></div></div>
 <h1 id="title">Nothing queued yet</h1><p id="by"></p>
 <p id="msg" role="status">Open a playlist link, or add a YouTube video below.</p>
 <div class="row"><button id="prev">Previous</button><button id="toggle" class="main">Play / pause</button><button id="next">Next</button><button id="share">Copy playlist link</button></div>
