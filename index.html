@@ -22,29 +22,39 @@ ol{list-style:none;padding:0;margin:22px 0}
 li button{width:100%;text-align:left;background:none;border-radius:12px;padding:10px 12px;overflow-wrap:anywhere}
 li button[aria-current=true]{background:var(--pink);color:var(--deep)}
 details{margin-top:24px;color:var(--soft)}summary{cursor:pointer;min-height:44px}
+a{color:var(--pink)}.src{font-size:14px;color:var(--soft)}li small{display:block;font-size:14px;opacity:.75}
 </style></head><body><main>
 <div id="screen"><div id="yt"></div></div>
 <h1 id="title">Nothing queued yet</h1><p id="by"></p>
 <p id="msg" role="status">Open songs here from Vibe finder.</p>
 <div class="row"><button id="prev">Previous</button><button id="toggle" class="main">Play / pause</button><button id="next">Next</button><button id="wrong">Wrong version</button></div>
 <ol id="queue"></ol>
-<details id="setup"><summary>YouTube key</summary>
-<label for="key">API key, saved only in this browser</label><input id="key" type="password" autocomplete="off">
-<button id="save" class="main">Save key</button></details>
+<details id="fix"><summary>Use another YouTube video</summary>
+<p><a id="search" target="_blank" rel="noopener">Search for this song on YouTube</a>, copy the link with Share, and paste it here. It's remembered for next time.</p>
+<label for="link">YouTube link</label><input id="link" type="url" inputmode="url" autocomplete="off">
+<button id="use" class="main">Use this video</button></details>
+<p class="src">Videos are matched with data from <a href="https://musicbrainz.org" target="_blank" rel="noopener">MusicBrainz</a> and <a href="https://www.discogs.com" target="_blank" rel="noopener">Discogs</a>.</p>
 </main>
 <script>
 {
-const $=i=>document.getElementById(i), DAY=864e5;
+const $=i=>document.getElementById(i), DAY=864e5, wait=ms=>new Promise(r=>setTimeout(r,ms));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
-let q=load('vp-queue',[]), i=load('vp-index',0), key=load('vp-key',''), found=load('vp-found',{}), player=null, ready=false, turn=0;
-// Search results are kept for 30 days at most, so replays cost no quota.
-for(const k in found)if(Date.now()-found[k].at>30*DAY)delete found[k];
-const say=t=>$('msg').textContent=t, id=g=>(g[1]+' '+g[0]).toLowerCase();
+let q=load('vp-queue',[]), i=load('vp-index',0), found=load('vp-videos',{}), player=null, ready=false, turn=0, run=0;
+try{localStorage.removeItem('vp-key')}catch{}
+// Songs with no match are tried again after a week.
+for(const k in found)if(!found[k].ids.length&&Date.now()-found[k].at>7*DAY)delete found[k];
+const say=t=>$('msg').textContent=t, id=g=>(g[1]+' '+g[0]).toLowerCase(), hit=g=>g&&found[id(g)];
+const norm=t=>'-'+String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'')+'-';
+const plain=t=>t.replace(/\s*[([].*?[)\]]/g,'').replace(/\s+(feat|ft)\.? .*$/i,'').trim()||t;
 
 function draw(){
   const g=q[i];$('title').textContent=g?g[0]:'Nothing queued yet';$('by').textContent=g?g[1]:'';
-  $('queue').replaceChildren(...q.map((g,n)=>{const l=document.createElement('li'),b=document.createElement('button');b.textContent=g[0]+' · '+g[1];b.setAttribute('aria-current',n===i);b.onclick=()=>go(n);l.append(b);return l}));
+  $('fix').hidden=!g;if(g)$('search').href='https://www.youtube.com/results?search_query='+encodeURIComponent(g[1]+' '+g[0]);
+  $('queue').replaceChildren(...q.map((g,n)=>{
+    const l=document.createElement('li'),b=document.createElement('button'),f=hit(g),t=document.createElement('small');
+    b.textContent=g[0]+' · '+g[1];b.setAttribute('aria-current',n===i);b.onclick=()=>go(n);
+    t.textContent=!f?'Looking for a video':f.ids.length?'Ready':'No video found, tap to add one';b.append(t);l.append(b);return l}));
 }
 function fromHash(){
   const m=location.hash.match(/^#q=([\w-]+)$/);if(!m)return false;
@@ -57,41 +67,66 @@ function fromHash(){
     history.replaceState(null,'',location.pathname+location.search);return true;
   }catch{say("That link didn't contain a readable list.");return false}
 }
-async function lookup(g){
-  const k=id(g);if(found[k])return found[k];
-  const u='https://www.googleapis.com/youtube/v3/search?'+new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',videoCategoryId:'10',maxResults:'5',q:g[1]+' '+g[0],key});
-  const r=await fetch(u), d=await r.json();
-  if(!r.ok){const why=d?.error?.errors?.[0]?.reason||'';throw Error(/quota|rateLimit/i.test(why)?"Today's 100 free YouTube searches are used up. Songs you've already played still work.":'YouTube refused the search: '+(d?.error?.message||r.status).toString().replace(/<[^>]*>/g,''))}
-  const ids=(d.items||[]).map(x=>x.id?.videoId).filter(Boolean);
-  if(!ids.length)return null;
-  found[k]={ids,n:0,at:Date.now()};store('vp-found',found);return found[k];
+// Each service has its own queue: MusicBrainz asks for one request a second, Discogs allows 25 a minute.
+const lane=gap=>{let last=Promise.resolve();return url=>{
+  const p=last.then(async()=>{const r=await fetch(url,{headers:{Accept:'application/json'}});if(r.status===404)return null;if(!r.ok)throw Error('status '+r.status);return r.json()});
+  last=p.catch(()=>{}).then(()=>wait(gap));return p}};
+const brainz=lane(1100), discogs=lane(2500), pending={};
+function lookup(g){
+  const k=id(g);if(found[k])return Promise.resolve(found[k]);
+  return pending[k]??=search(g).then(ids=>{found[k]??={ids,n:0,at:Date.now()};store('vp-videos',found);draw();return found[k]}).finally(()=>delete pending[k]);
 }
-async function go(n){
-  if(!q[n])return;i=n;store('vp-index',i);draw();const mine=++turn;
-  if(!key){$('setup').open=true;say('Add your YouTube key below to start playing.');return}
+async function search(g){
+  const esc=t=>t.replace(/["\\]/g,' '), title=plain(g[0]), want=norm(title), groups=new Map();
+  const res=await brainz('https://musicbrainz.org/ws/2/recording?'+new URLSearchParams({query:'recording:"'+esc(title)+'" AND artist:"'+esc(g[1])+'"',limit:'25',fmt:'json'}));
+  for(const r of res?.recordings||[]){
+    if(!norm(r.title).includes(want))continue;
+    for(const rel of r.releases||[]){const x=rel['release-group'];if(!x?.id)continue;
+      const o=groups.get(x.id)||{id:x.id,rank:(x['secondary-types']?.length?10:0)+({Album:0,EP:1,Single:2}[x['primary-type']]??5),n:0};o.n++;groups.set(x.id,o)}
+  }
+  for(const x of [...groups.values()].sort((a,b)=>a.rank-b.rank||b.n-a.n).slice(0,3)){
+    const rg=await brainz('https://musicbrainz.org/ws/2/release-group/'+x.id+'?inc=url-rels&fmt=json');
+    const m=(rg?.relations||[]).map(r=>r.url?.resource?.match(/discogs\.com\/(?:\w+\/)?master\/(\d+)/)?.[1]).find(Boolean);
+    if(!m)continue;
+    const d=await discogs('https://api.discogs.com/masters/'+m);
+    const odd=t=>/\b(live|cover|remix|karaoke|reaction|tutorial|ao vivo)\b/i.test(t)&&!/\b(live|cover|remix|ao vivo)\b/i.test(g[0])?1:0;
+    const ids=(d?.videos||[]).filter(v=>norm(v.title).includes(want)).sort((a,b)=>odd(a.title)-odd(b.title)).map(v=>vid(v.uri)).filter(Boolean);
+    if(ids.length)return [...new Set(ids)];
+  }
+  return [];
+}
+const vid=u=>String(u).match(/(?:[?&]v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/)?.[1];
+
+async function go(n,auto){
+  if(!q[n]){if(auto)say('End of the playlist.');return}
+  const mine=++turn;i=n;store('vp-index',i);draw();
   if(!ready){say('Loading the YouTube player…');return}
-  say('Finding it on YouTube…');
+  if(!hit(q[n]))say('Looking for the video…');
   try{
     const f=await lookup(q[n]);if(mine!==turn)return;
-    if(!f){say('No playable video found for this one.');return}
-    player.loadVideoById(f.ids[f.n]);say('');
-  }catch(e){if(mine===turn)say(e.message)}
+    if(f.ids.length){player.loadVideoById(f.ids[f.n]);say('');return}
+    if(auto)return go(n+1,true);
+    player.stopVideo?.();$('fix').open=true;say('No video found for this one. Add one below, or go to the next song.');
+  }catch{if(mine===turn){if(auto&&q[n+1])return go(n+1,true);say("The music database didn't answer. Tap the song to try again, or add a link below.");$('fix').open=true}}
 }
+// Finds the rest of the playlist's videos while the first song plays.
+async function prefetch(){const mine=++run;for(const g of [...q.slice(i),...q.slice(0,i)]){if(mine!==run)return;try{await lookup(g)}catch{}}}
 function other(auto){
-  const f=q[i]&&found[id(q[i])];if(!f)return;
-  if(f.n+1<f.ids.length){f.n++;store('vp-found',found);go(i)}
-  else if(auto){f.n=0;store('vp-found',found);if(q[i+1])go(i+1);else say("This song can't be played here.")}
-  else{f.n=0;store('vp-found',found);say('Back to the first version.');player.loadVideoById(f.ids[0])}
+  const f=hit(q[i]);if(!f?.ids.length)return;
+  if(f.n+1<f.ids.length){f.n++;store('vp-videos',found);player.loadVideoById(f.ids[f.n])}
+  else if(auto){f.n=0;q[i+1]?go(i+1,true):say("YouTube won't play this one here.")}
+  else{$('fix').open=true;say('No other version found. You can add one below.')}
 }
-window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{playerVars:{playsinline:1,rel:0},events:{
-  onReady:()=>{ready=true;if(q[i])go(i)},
-  onStateChange:e=>{if(e.data===YT.PlayerState.ENDED&&q[i+1])go(i+1)},
+window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{playerVars:{playsinline:1,rel:0,autoplay:1},events:{
+  onReady:()=>{ready=true;if(q[i]){go(i);prefetch()}},
+  onStateChange:e=>{if(e.data===YT.PlayerState.ENDED)go(i+1,true)},
   onError:()=>other(true)}})};
-$('prev').onclick=()=>go(i-1);$('next').onclick=()=>go(i+1);$('wrong').onclick=()=>other(false);
+$('prev').onclick=()=>go(i-1);$('next').onclick=()=>go(i+1,true);$('wrong').onclick=()=>other(false);
 $('toggle').onclick=()=>{if(ready)player.getPlayerState()===1?player.pauseVideo():player.playVideo()};
-$('save').onclick=()=>{key=$('key').value.trim();store('vp-key',key);$('key').value='';if(key){$('setup').open=false;go(i);if(!q.length)say('Key saved. Open songs here from Vibe finder.')}};
-window.onhashchange=()=>{if(fromHash())go(i)};
-fromHash();draw();if(!key){$('setup').open=true;say('Add your YouTube key below to start playing.')}
+$('use').onclick=()=>{const v=vid($('link').value.trim());if(!v){say("That doesn't look like a YouTube video link.");return}
+  const k=id(q[i]);found[k]={ids:[v,...(found[k]?.ids||[]).filter(x=>x!==v)],n:0,at:Date.now()};store('vp-videos',found);$('link').value='';$('fix').open=false;go(i)};
+window.onhashchange=()=>{if(fromHash()){go(i);prefetch()}};
+fromHash();draw();
 const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>say("The YouTube player didn't load. Check the connection or an ad blocker.");document.head.append(s);
 }
 </script></body></html>
